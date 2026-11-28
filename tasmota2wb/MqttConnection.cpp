@@ -1,4 +1,8 @@
 #include "stdafx.h"
+#include <cmath>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 
 #include "mosquittopp.h"
 
@@ -30,8 +34,55 @@ CSensorType::CSensorType(const CConfigItem* cfg){
 	else name = cfg->getStr("name", false);
 	
 	type = CWBControl::getType(cfg->getStr("type"));
+	units = cfg->getStr("units", false);
+	order = cfg->getInt("order", false, -1);
+	decimals = cfg->getInt("decimals", false, -1);
+	if (order < -1 || decimals < -1 || decimals > 15)
+		throw CHaException(CHaException::ErrBadParam, "Invalid sensor order/decimals: %s", path.c_str());
+	if (!units.empty() && type != CWBControl::Generic && type != CWBControl::Range)
+		throw CHaException(CHaException::ErrBadParam, "Sensor units require type value/range: %s", path.c_str());
 }
 
+bool CSensorType::formatValue(const Json::Value& value, string& result) const
+{
+    if (value.isObject() || value.isArray()) return false;
+    if (value.isNull()) {
+        result = "0";  // Preserve existing null handling.
+    } else if (value.isBool()) {
+        result = value.asBool() ? "1" : "0";
+    } else if (value.isString()) {
+        result = value.asString();
+    } else if (value.isNumeric()) {
+        if (!std::isfinite(value.asDouble())) return false;
+        // Preserve integers (including uint64) before any double conversion.
+        if (value.type() == Json::intValue || value.type() == Json::uintValue) {
+            result = value.asString();
+            if (decimals > 0) result += "." + string(decimals, '0');
+        } else if (decimals >= 0) {
+            std::ostringstream stream;
+            stream.imbue(std::locale::classic());
+            stream << std::fixed << std::setprecision(decimals) << value.asDouble();
+            result = stream.str();
+        } else {
+            // JsonCpp serializes double directly, without libwb's float32 and
+            // heuristic two-digit formatter. No implicit measurement rounding.
+            result = value.asString();
+        }
+    } else return false;
+    return true;
+}
+
+Json::Value CSensorType::metadata(int arrayIndex) const
+{
+    Json::Value meta(Json::objectValue);
+    meta["type"] = CWBControl::getTypeName(type);
+    meta["readonly"] = true;
+    if (!units.empty()) meta["units"] = units;
+    if (order >= 0) meta["order"] = order + arrayIndex;
+    if (decimals >= 0 && type != CWBControl::Text && type != CWBControl::Switch && type != CWBControl::Alarm)
+        meta["precision"] = std::pow(10.0, -decimals);
+    return meta;
+}
 
 CMqttConnection::CMqttConnection(CConfigItem config, CLog* log, string mqttServer)
 	:m_isConnected(false), mosquittopp(PACKAGE_STRING __TIME__), m_bStop(false),
@@ -255,15 +306,14 @@ void CMqttConnection::on_message(const struct mosquitto_message *message)
 
 							if(!tasmotaDevice->wbDevice.controlExists(sensorName)) {
 								tasmotaDevice->wbDevice.addControl(sensorName, sensor->type, true);
+								if (!sensor->units.empty() || sensor->order >= 0 || sensor->decimals >= 0)
+									tasmotaDevice->sensorMetadata[sensorName] = sensor->metadata(i);
 								needCreate = true;
 							}
 
-							if(obj_path.isInt())
-								tasmotaDevice->wbDevice.set(sensorName, obj_path.asInt());
-							if(obj_path.isDouble() || obj_path.isConvertibleTo(Json::ValueType::realValue)) 
-								tasmotaDevice->wbDevice.set(sensorName, obj_path.asDouble());
-							else if(obj_path.isString() || obj_path.isConvertibleTo(Json::ValueType::stringValue)) 
-								tasmotaDevice->wbDevice.set(sensorName, obj_path.asString());						
+							string value;
+							if (sensor->formatValue(obj_path, value))
+								tasmotaDevice->wbDevice.set(sensorName, value);
 						}
 					}
 				}
@@ -507,7 +557,17 @@ void CMqttConnection::CreateDevice(CTasmotaWBDevice* dev)
 	if (dev->isOpentherm) params+="Has opentherm. ";
 	
 	m_Log->Printf(0, "Create %s(%s). %s", dev->wbDevice.getName().c_str(), dev->wbDevice.getDescription().c_str(), params.c_str());
-	CreateDevice(&dev->wbDevice);
+	string_map values;
+	dev->wbDevice.createDeviceValues(values);
+	Json::StreamWriterBuilder writer;
+	writer["indentation"] = "";
+	for (const auto& sensor : dev->sensorMetadata) {
+		string base = dev->wbDevice.getTopic(sensor.first);
+		values[base + "/meta"] = Json::writeString(writer, sensor.second);
+		if (sensor.second.isMember("order"))
+			values[base + "/meta/order"] = sensor.second["order"].asString();
+	}
+	for (const auto& value : values) publish(value.first, value.second, true);
 }
 
 void CMqttConnection::CreateDevice(CWBDevice* wbDevice)

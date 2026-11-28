@@ -36,7 +36,23 @@
 
       {"path":"Thermostat0/ThermostatModeSet", "type":"switch",      "name":"Thermostat Mode"},
       {"path":"Thermostat0/TempTargetSet",     "type":"temperature", "name":"Target"},
-      {"path":"Thermostat0/CtrDutyCycleRead",  "type":"value",       "name":"DutyCycle"}   
+      {"path":"Thermostat0/CtrDutyCycleRead",  "type":"value",       "name":"DutyCycle"},
+
+      {"path":"Mirtek/Energy/Total","type":"value","name":"Total","order":10,"decimals":2,"units":"kWh"},
+      {"path":"Mirtek/Energy/TariffSum","type":"value","name":"Tariff Sum","order":20,"decimals":2,"units":"kWh"},
+      {"path":"Mirtek/Energy/T1","type":"value","name":"T1","order":30,"decimals":2,"units":"kWh"},
+      {"path":"Mirtek/Energy/T2","type":"value","name":"T2","order":40,"decimals":2,"units":"kWh"},
+      {"path":"Mirtek/Instant/Power","type":"value","name":"Power","order":50,"decimals":0,"units":"W"},
+      {"path":"Mirtek/Instant/ReactivePower","type":"value","name":"Reactive Power","order":60,"decimals":0,"units":"var"},
+      {"path":"Mirtek/Instant/PowerFactor","type":"value","name":"Power Factor","order":70,"decimals":3},
+      {"path":"Mirtek/Instant/Frequency","type":"value","name":"Frequency","order":80,"decimals":2,"units":"Hz"},
+      {"path":"Mirtek/Instant/Voltage","type":"value","name":"Voltage L","order":90,"decimals":2,"units":"V"},
+      {"path":"Mirtek/Instant/Current","type":"value","name":"Current L","order":100,"decimals":3,"units":"A"},
+      {"path":"Mirtek/Energy/KU","type":"value","name":"Voltage Ratio","order":110,"decimals":0},
+      {"path":"Mirtek/Energy/KI","type":"value","name":"Current Ratio","order":120,"decimals":0},
+      {"path":"Mirtek/AgeSeconds/energy","type":"value","name":"Energy Age","order":130,"decimals":0,"units":"s"},
+      {"path":"Mirtek/AgeSeconds/instant","type":"value","name":"Instant Age","order":140,"decimals":0,"units":"s"},
+      {"path":"Mirtek/Busy","type":"switch","name":"Polling","order":150}
            
     ]
   },

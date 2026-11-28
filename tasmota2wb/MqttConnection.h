@@ -11,14 +11,18 @@ struct CTasmotaWBDevice {
 	CWBDevice wbDevice;
 	time_t lastMessage, lastStatusRequest;
 	string ip;
+	map<string, Json::Value> sensorMetadata;
 };
 typedef map<string, CTasmotaWBDevice*> CTasmotaWBDeviceMap;
 
 struct CSensorType {
-	string path, name;
+	string path, name, units;
 	bool dynamicName;
 	CWBControl::ControlType type;
+	int order, decimals;
 	CSensorType(const CConfigItem* cfg);
+	bool formatValue(const Json::Value& value, string& result) const;
+	Json::Value metadata(int arrayIndex) const;
 };
 typedef vector<CSensorType> CSensorTypeList;
 
