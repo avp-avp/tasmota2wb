@@ -42,3 +42,20 @@ If you need to run the Debian package build without `wbdev`, use:
 
 - scp dist/tasmota2wb_*.deb root@\<ip of wirenboard>:/tmp/
 - ssh root@\<ip of wirenboard> "apt install /tmp/tasmota2wb_*.deb && systemctl enable --now tasmota2wb"
+
+## Sensor configuration
+
+Sensor entries in `general.sensors` support these optional fields:
+
+| Field | Description |
+| --- | --- |
+| `units` | Measurement unit, such as `A`, `V` or `kWh`; supported for `value` and `range`. |
+| `order` | Display order. Array elements receive consecutive order values. |
+| `decimals` | Decimal places, from 0 to 15. Omit to publish without additional rounding. |
+
+```json
+{"path":"Mirtek/Instant/Current","type":"value","name":"Current L","units":"A","order":100,"decimals":3}
+```
+
+For a three-element array this creates `Current L1`–`Current L3`, with orders
+100–102 and values formatted to three decimal places.
