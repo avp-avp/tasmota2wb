@@ -3,19 +3,6 @@
 
 #include "stdafx.h"
 
-#include "mosquittopp.h"
-
-#ifdef HAVE_JSON_JSON_H
-#	include "json/json.h"
-#elif defined(HAVE_JSONCPP_JSON_JSON_H)
-#	include "jsoncpp/json/json.h"
-#else 
-#	error josn.h not found
-#endif
-
-#include "../libs/libwb/WBDevice.h"
-
-
 #include "MqttConnection.h"
 
 
@@ -75,9 +62,9 @@ int main(int argc, char* argv[])
 		if (bDebug) log->SetConsoleLogLevel(50);
 		if (logName!="") log->Open(logName.c_str());
 
-		CMqttConnection mqttConn(config.getRoot(), log, serverName);
+		CMqttConnection mqttConn(Settings(config.getRoot(), serverName), log);
 
-		while (!mqttConn.isStopped()) {
+		while (true) {
 			Sleep(1000);
 			mqttConn.onIdle();
 		}

@@ -3,4 +3,4 @@ AM_CXXFLAGS = -DWB2IH
 
 SUBDIRS = libs/libutils libs/libwb tasmota2wb
 dist_doc_DATA = README.md
-#TESTS = tests/wb2ihtest
+EXTRA_DIST = tasmota2wb.json
