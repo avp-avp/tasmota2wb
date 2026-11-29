@@ -117,6 +117,40 @@ static void discoveryAndCommands()
     shutter.command("Stop","1",{{"POWER2","0"},{"POWER1","0"}});
 }
 
+static void startupStatusBurst()
+{
+    // A sensor-only node and a five-relay node answer the same startup queries.
+    Fixture f(settings());
+    const string sensor = "sensor-fixture";
+    f.tele("LWT", "Online");
+    f.bridge.onMessage("tele/"+sensor+"/LWT", "Online");
+    for (const string name : {string("fixture"), sensor}) {
+        const string prefix = "stat/"+name+"/";
+        f.bridge.onMessage(prefix+"STATUS", R"({"Status":{"FriendlyName":["Fixture"]}})");
+        f.bridge.onMessage(prefix+"STATUS1", R"({"StatusPRM":{}})");
+        f.bridge.onMessage(prefix+"STATUS5", R"({"StatusNET":{"IPAddress":"192.0.2.11"}})");
+        f.bridge.onMessage(prefix+"STATUS10", R"({"StatusSNS":{"Temperature":15}})");
+    }
+    f.stat("STATUS11", R"({"StatusSTS":{"POWER1":"ON","POWER2":"OFF","POWER3":"ON","POWER4":"OFF","POWER5":"ON"}})");
+    f.stat("STATUS13", R"({"StatusSHT":{}})");
+    f.bridge.onMessage("stat/"+sensor+"/STATUS11", R"({"StatusSTS":{"Wifi":{}}})");
+    CHECK(f.mqtt.subscriptions.size() == 3);
+    f.bridge.onMessage("stat/"+sensor+"/RESULT", R"({"SetOption80":"OFF"})");
+    CHECK(f.mqtt.subscriptions.back() == "/devices/"+sensor+"/controls/+/on");
+    CHECK(f.mqtt.subscriptions.size() == 4);
+    f.stat("RESULT", R"({"SetOption80":"OFF"})");
+    CHECK(f.mqtt.subscriptions.back() == controls+"+/on");
+    CHECK(f.mqtt.subscriptions.size() == 5);
+    CHECK(f.value("K1") == "1");
+    CHECK(f.value("K4") == "0");
+    CHECK(f.value("K5") == "1");
+    f.bridge.onMessage("tele/"+sensor+"/STATE", R"({"Wifi":{}})");
+    CHECK(f.mqtt.retained("/devices/"+sensor+"/controls/lastSeen") == std::to_string(f.now));
+    for (const auto& m : f.mqtt.published)
+        CHECK(m.topic.find("/devices/"+sensor+"/controls/K") != 0);
+    f.command("K5","0",{{"POWER5","0"}});
+}
+
 static void availability()
 {
     Fixture f(settings());
@@ -245,6 +279,7 @@ int main()
 {
     try {
         discoveryAndCommands();
+        startupStatusBurst();
         availability();
         settingsAndSensors();
         mirtek();
