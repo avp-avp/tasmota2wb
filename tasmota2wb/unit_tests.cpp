@@ -1,10 +1,10 @@
-#include "Bridge.h"
-#include "JsonUtils.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <set>
 #include <stdexcept>
+#include "Bridge.h"
+#include "JsonUtils.h"
 
 #define CHECK(expr) do { if (!(expr)) throw std::runtime_error(string(__func__) + \
     " at line " + std::to_string(__LINE__) + ": " #expr); } while (false)
