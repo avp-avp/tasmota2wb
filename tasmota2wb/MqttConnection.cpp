@@ -36,7 +36,8 @@ CSensorType::CSensorType(const CConfigItem* cfg){
 	type = CWBControl::getType(cfg->getStr("type"));
 	units = cfg->getStr("units", false);
 	order = cfg->getInt("order", false, -1);
-	decimals = cfg->getInt("decimals", false, -1);
+	int defaultDecimals = (type == CWBControl::Temperature || type == CWBControl::RelativeHumidity) ? 1 : -1;
+	decimals = cfg->getInt("decimals", false, defaultDecimals);
 	if (order < -1 || decimals < -1 || decimals > 15)
 		throw CHaException(CHaException::ErrBadParam, "Invalid sensor order/decimals: %s", path.c_str());
 	if (!units.empty() && type != CWBControl::Generic && type != CWBControl::Range)
@@ -311,9 +312,15 @@ void CMqttConnection::on_message(const struct mosquitto_message *message)
 								needCreate = true;
 							}
 
-							string value;
-							if (sensor->formatValue(obj_path, value))
-								tasmotaDevice->wbDevice.set(sensorName, value);
+							// Keep libwb's legacy number formatting when no decimal precision applies.
+							if (sensor->decimals < 0 &&
+								(obj_path.isDouble() || obj_path.isConvertibleTo(Json::ValueType::realValue))) {
+								tasmotaDevice->wbDevice.set(sensorName, obj_path.asDouble());
+							} else {
+								string value;
+								if (sensor->formatValue(obj_path, value))
+									tasmotaDevice->wbDevice.set(sensorName, value);
+							}
 						}
 					}
 				}
