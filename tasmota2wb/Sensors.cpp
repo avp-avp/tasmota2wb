@@ -52,14 +52,16 @@ bool TasmotaDevice::applySensors(const Json::Value& obj, const vector<CSensorTyp
     for (const auto& sensor : rules) {
         Json::Value matched;
         if (!getByPath(obj, sensor.path, matched)) continue;
+        string baseName = sensor.name;
+        if (sensor.dynamicName) {
+            Json::Value name;
+            if (!getByPath(obj, sensor.name, name) || name.isArray() || name.isObject()) continue;
+            baseName = name.asString();
+            if (baseName.empty()) continue;
+        }
         const int size = matched.isArray() ? matched.size() : 1;
         for (int i = 0; i < size; ++i) {
-            string sensorName = sensor.name;
-            if (sensor.dynamicName) {
-                Json::Value dynamicName;
-                getByPath(obj, sensor.name, dynamicName);
-                sensorName = dynamicName.asString();
-            }
+            string sensorName = baseName;
             // Only multi-element arrays have numbered channels in the legacy contract.
             if (size > 1) sensorName += itoa(i+1);
             const Json::Value& element = size > 1 ? matched[i] : matched;

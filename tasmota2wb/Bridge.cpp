@@ -10,8 +10,11 @@ Bridge::Bridge(const Settings& settings, IMqttTransport& transport, CLog* log, C
 
 void Bridge::onConnect()
 {
-    for (const auto& device : devices)
+    for (const auto& device : devices) {
+        if (device.second->pending) continue;
+        describe(*device.second);
         transport.subscribe("/devices/"+device.first+"/controls/+/on");
+    }
     transport.subscribe("/devices/tasmota/controls/+/on");
     transport.subscribe("tele/#");
     transport.subscribe("stat/#");
@@ -34,7 +37,7 @@ void Bridge::queryDevice(const string& name)
 
 void Bridge::onMessage(const string& topic, const string& payload)
 {
-    m_Log->Printf(5, "on_message(%s=%s)", topic.c_str(), payload.c_str());
+    m_Log->Printf(5, "on_message(%s)", topic.c_str());
     try {
         dispatch(topic, payload);
     } catch (CHaException& ex) {
@@ -113,15 +116,16 @@ void Bridge::dispatch(const string& topic, const string& payload)
     }
 }
 
-void Bridge::command(const string& device, const TasmotaDevice& dev, const string& control, const string& payload)
+void Bridge::command(const string& device, TasmotaDevice& dev, const string& control, const string& payload)
 {
-    if (control[0]=='K') {
-        int relay = atoi(control.c_str()+1);
-        if (relay>(dev.isShutter?2:0) && relay<=5)
-        {
-            string cmd = dev.relayCount==1 ? "POWER" : string("POWER")+itoa(relay);
-            sendCommand(device, cmd, payload);
-        }
+    if (dev.pending || !dev.wbDevice.controlExists(control))
+        return;
+
+    const auto* channel = dev.wbDevice.getControl(control);
+    if (channel->Readonly) return;
+
+    if (!channel->Source.empty()) {
+        sendCommand(device, channel->Source, payload);
     } else if(control=="Down") {
         sendCommand(device, "POWER1", "0");
         sendCommand(device, "POWER2", "1");
@@ -137,10 +141,6 @@ void Bridge::command(const string& device, const TasmotaDevice& dev, const strin
         sendCommand(device, "ot_twater", payload);
     } else if(control=="Central heating") {
         sendCommand(device, "ot_ch", payload);
-    } else if (control[0]=='C') {
-        int relay = atoi(control.c_str()+1);
-        string cmd = dev.channelCount==1 ? "Channel" : "Channel"+itoa(relay);
-        sendCommand(device, cmd, payload);
     }
 }
 

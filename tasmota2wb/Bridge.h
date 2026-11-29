@@ -29,7 +29,7 @@ private:
 
     void queryDevice(const string& name);
     void dispatch(const string& topic, const string& payload);
-    void command(const string& device, const TasmotaDevice& dev, const string& control, const string& payload);
+    void command(const string& device, TasmotaDevice& dev, const string& control, const string& payload);
     void sendCommand(const string& device, const string& cmd, const string& data = "");
     void describe(TasmotaDevice& dev);
     void sendUpdate();

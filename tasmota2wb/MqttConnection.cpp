@@ -18,7 +18,7 @@ void CMqttConnection::on_connect(int rc)
 {
     std::lock_guard<std::mutex> lock(mutex);
     m_Log->Printf(1, "mqtt::on_connect(%d)", rc);
-    bridge.onConnect();
+    if (rc == 0) bridge.onConnect();
 }
 
 void CMqttConnection::on_disconnect(int rc)
@@ -54,9 +54,11 @@ void CMqttConnection::on_error()
 }
 
 void CMqttConnection::subscribe(const string &topic) {
-	mosqpp::mosquittopp::subscribe(NULL, topic.c_str());
+    int rc = mosqpp::mosquittopp::subscribe(NULL, topic.c_str());
+    m_Log->Printf(rc ? 0 : 5, "subscribe topic=%s rc=%d", topic.c_str(), rc);
 }
 
 void CMqttConnection::publish(const string &topic, const string &payload, bool retain) {
-	mosqpp::mosquittopp::publish(NULL, topic.c_str(), payload.length(), payload.c_str(), 0, retain);
+    int rc = mosqpp::mosquittopp::publish(NULL, topic.c_str(), payload.length(), payload.c_str(), 0, retain);
+    m_Log->Printf(rc ? 0 : 5, "publish topic=%s retain=%d rc=%d", topic.c_str(), retain, rc);
 }

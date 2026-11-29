@@ -17,20 +17,19 @@ struct Message {
 struct RecordingTransport : IMqttTransport {
     vector<Message> published;
     string_vector subscriptions;
+    string_map retainedValues;
 
     void publish(const string& topic, const string& value, bool retain) override {
         published.push_back({topic, value, retain});
+        if (retain) {
+            if (value.empty()) retainedValues.erase(topic);
+            else retainedValues[topic] = value;
+        }
     }
     void subscribe(const string& topic) override { subscriptions.push_back(topic); }
 
     string retained(const string& topic) const {
-        for (auto it = published.rbegin(); it != published.rend(); ++it) {
-            if (it->topic == topic) {
-                CHECK(it->retain);
-                return it->payload;
-            }
-        }
-        throw std::runtime_error("Missing retained publication: " + topic);
+        return retainedValues.at(topic);
     }
 };
 
@@ -54,12 +53,12 @@ struct Fixture {
     }
     string value(const string& control) const { return mqtt.retained(controls+control); }
 
-    void discover(bool shutter = false) {
+    void discover(bool shutter = false, const string& status = R"({"StatusSTS":{"POWER":"OFF","Channel":12}})") {
         tele("LWT", "Online");
         if (shutter) stat("RESULT", R"({"SetOption80":"ON"})");
         stat("STATUS", R"({"Status":{"FriendlyName":["Fixture"]}})");
         stat("STATUS11", shutter ? R"({"StatusSTS":{"POWER1":"OFF","POWER2":"ON"}})"
-                                 : R"({"StatusSTS":{"POWER":"OFF","Channel":12}})");
+                                 : status);
         if (!shutter) stat("RESULT", R"({"SetOption80":"OFF"})");
         CHECK(mqtt.subscriptions.size() == 3);
         stat("STATUS5", R"({"StatusNET":{"IPAddress":"192.0.2.10"}})");
@@ -97,7 +96,17 @@ static void discoveryAndCommands()
     CHECK(f.value("C1") == "55");
     f.command("K1","1",{{"POWER","1"}});
     f.command("C1","35",{{"Channel","35"}});
-    f.command("K6","1",{});
+    f.command("K2","1",{});
+    f.command("C2","35",{});
+    f.command("Up","1",{});
+    Fixture dimmer(settings());
+    dimmer.discover(false, R"({"StatusSTS":{"POWER":"ON","Channel1":12,"Channel2":23}})");
+    CHECK(dimmer.value("C1") == "12");
+    CHECK(dimmer.value("C2") == "23");
+    dimmer.stat("RESULT", R"({"Channel2":34})");
+    CHECK(dimmer.value("C1") == "12");
+    CHECK(dimmer.value("C2") == "34");
+    dimmer.command("C2","45",{{"Channel2","45"}});
     f.tele("SENSOR", R"({"OPENTHERM":{"SLAVE":{"CH":1},"settings":3,"BTMP":{"REQ":38},"HWTMP":{"REQ":42}}})");
     CHECK(f.value("Central heating") == "1");
     CHECK(f.value("Hot water/meta/readonly") == "1");
@@ -119,7 +128,7 @@ static void discoveryAndCommands()
 
 static void startupStatusBurst()
 {
-    // A sensor-only node and a five-relay node answer the same startup queries.
+    // A sensor-only node and a six-relay node answer the same startup queries.
     Fixture f(settings());
     const string sensor = "sensor-fixture";
     f.tele("LWT", "Online");
@@ -131,7 +140,7 @@ static void startupStatusBurst()
         f.bridge.onMessage(prefix+"STATUS5", R"({"StatusNET":{"IPAddress":"192.0.2.11"}})");
         f.bridge.onMessage(prefix+"STATUS10", R"({"StatusSNS":{"Temperature":15}})");
     }
-    f.stat("STATUS11", R"({"StatusSTS":{"POWER1":"ON","POWER2":"OFF","POWER3":"ON","POWER4":"OFF","POWER5":"ON"}})");
+    f.stat("STATUS11", R"({"StatusSTS":{"POWER1":"ON","POWER2":"OFF","POWER3":"ON","POWER4":"OFF","POWER5":"ON","POWER6":"OFF"}})");
     f.stat("STATUS13", R"({"StatusSHT":{}})");
     f.bridge.onMessage("stat/"+sensor+"/STATUS11", R"({"StatusSTS":{"Wifi":{}}})");
     CHECK(f.mqtt.subscriptions.size() == 3);
@@ -149,6 +158,7 @@ static void startupStatusBurst()
     for (const auto& m : f.mqtt.published)
         CHECK(m.topic.find("/devices/"+sensor+"/controls/K") != 0);
     f.command("K5","0",{{"POWER5","0"}});
+    f.command("K6","1",{{"POWER6","1"}});
 }
 
 static void availability()
@@ -183,7 +193,11 @@ static void availability()
     CHECK(ready.mqtt.published.back().topic == "cmnd/fixture/status");
     ready.tele("LWT","Offline");
     CHECK(ready.value("ip") == "Offline");
+    ready.mqtt.retainedValues.clear();
     ready.bridge.onConnect();
+    CHECK(ready.value("K1/meta/type") == "switch");
+    CHECK(ready.value("lastSeen/meta/readonly") == "1");
+    CHECK(ready.value("ip") == "Offline");
     CHECK(ready.mqtt.subscriptions[4] == controls+"+/on");
 }
 
@@ -215,7 +229,15 @@ static void settingsAndSensors()
     CHECK(f.value("h") == "66.8");
     CHECK(f.value("whole") == "22");
     CHECK(f.value("legacy") == "5.68");
-    CHECK(f.value("one").empty());
+    CHECK(f.mqtt.retainedValues.count(controls+"one") == 0);
+    CHECK(std::any_of(f.mqtt.published.begin(), f.mqtt.published.end(), [](const Message& m) {
+        return m.topic == controls+"one" && m.payload.empty() && m.retain;
+    }));
+    f.tele("SENSOR", R"({"x":{"t":18,"h":42}})");
+    CHECK(f.value("h") == "42.0");
+    f.tele("SENSOR", R"({"x":{"t":19,"id":"","h":41}})");
+    CHECK(f.value("h") == "41.0");
+    CHECK(f.mqtt.retainedValues.count(controls+"/meta/type") == 0);
     f.tele("SENSOR", R"({"x":{"t":null,"id":"probe"}})");
     CHECK(f.value("probe") == "0");
     f.tele("SENSOR", "broken-json");
@@ -273,6 +295,11 @@ static void mirtek()
         if (name.find('/') == string::npos) names.insert(name);
     }
     CHECK(names == expectedNames);
+
+    const auto beforeReconnect = f.mqtt.retainedValues;
+    f.mqtt.retainedValues.clear();
+    f.bridge.onConnect();
+    CHECK(f.mqtt.retainedValues == beforeReconnect);
 }
 
 int main()
