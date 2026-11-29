@@ -311,9 +311,15 @@ void CMqttConnection::on_message(const struct mosquitto_message *message)
 								needCreate = true;
 							}
 
-							string value;
-							if (sensor->formatValue(obj_path, value))
-								tasmotaDevice->wbDevice.set(sensorName, value);
+							// Keep libwb's legacy number formatting unless decimals is configured.
+							if (sensor->decimals < 0 &&
+								(obj_path.isDouble() || obj_path.isConvertibleTo(Json::ValueType::realValue))) {
+								tasmotaDevice->wbDevice.set(sensorName, obj_path.asDouble());
+							} else {
+								string value;
+								if (sensor->formatValue(obj_path, value))
+									tasmotaDevice->wbDevice.set(sensorName, value);
+							}
 						}
 					}
 				}
