@@ -1,3 +1,10 @@
+tasmota2wb (0.1-7) unstable; urgency=medium
+
+  * Restore MQTT metadata on reconnect and log transport results.
+  * Route commands to discovered controls and skip unnamed sensors.
+
+ -- Alexey Pavlov <alexey@avp.name>  Sun, 29 Nov 2026 15:25:31 +0300
+
 tasmota2wb (0.1-6) unstable; urgency=medium
 
   * Cover interleaved startup status reports from relay and sensor devices.
