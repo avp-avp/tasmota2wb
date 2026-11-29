@@ -13,6 +13,7 @@ libmosquittopp-dev
 - autoreconf -fvi
 - ./configure
 - make
+- make check (runs the core tests with a fake MQTT transport and clock)
 - dpkg-buildpackage -us -uc -b
 
 ## How to build for wirenboard

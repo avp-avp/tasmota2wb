@@ -1,0 +1,161 @@
+#include "TasmotaDevice.h"
+#include "JsonUtils.h"
+
+TasmotaDevice::TasmotaDevice(const string& name, time_t now)
+    : wbDevice(name, name), lastMessage(now)
+{
+    wbDevice.addControl("lastSeen", CWBControl::Generic, true);
+    wbDevice.set("lastSeen", now);
+    wbDevice.addControl("ip");
+    wbDevice.set("ip", "Unknown");
+}
+
+void TasmotaDevice::seen(time_t now)
+{
+    lastMessage = now;
+    wbDevice.set("lastSeen", itoa(now));
+    if (wbDevice.getS("ip") == "Offline") wbDevice.set("ip", ip);
+}
+
+static int countEntity(const string& prefix, const Json::Value& values){
+    if (values.isMember(prefix)) return 1;
+
+    for (int count = 16; count>=0; count--) {
+        if (values.isMember(prefix+itoa(count))) return count;
+    }
+
+    return 0;
+}
+
+bool TasmotaDevice::collectStatus(const Json::Value& obj, CLog* log)
+{
+    if (!pending) return false;
+    const auto names = obj.getMemberNames();
+    if (names.size() != 1) return false;
+    const string& part = names.front();
+    if (part != "Status" && part != "StatusSTS" && part != "StatusNET" && part != "SetOption80") return false;
+    statusParts[part] = obj[part];
+    if (statusParts.size() != 4) return false;
+
+    const auto& status = statusParts["Status"];
+    if (status.isMember("FriendlyName") && status["FriendlyName"].isArray())
+        wbDevice.enrichDevice("name", status["FriendlyName"][0].asString());
+
+    isShutter = statusParts["SetOption80"] == "ON";
+    const auto& status11 = statusParts["StatusSTS"];
+    const string deviceName = wbDevice.getName();
+    relayCount = countEntity("POWER", status11);
+    channelCount = countEntity("Channel", status11);
+
+    if (channelCount>0) { // Dimmer
+        for (int i=0;i<channelCount;i++) {
+            string tsmCtl = relayCount==1 ? "Channel" : "Channel"+itoa(i+1);
+            if (status11[tsmCtl].isArray()) {
+                log->Printf(4, "Add %s is Array", (deviceName+"/"+tsmCtl).c_str());
+            } else {
+                string wbCtl = "C"+itoa(i+1);
+                wbDevice.addControl(wbCtl, CWBControl::Range, false);
+                int val = status11[tsmCtl].asInt();
+                wbDevice.set(wbCtl, val);
+                log->Printf(4, "Add %s with %d", (deviceName+"/"+wbCtl).c_str(), val);
+            }
+        }
+    }
+
+    for (int i=0;i<relayCount;i++) {
+        string tsmCtl = relayCount==1 ? "POWER" : "POWER"+itoa(i+1);
+        if (isShutter && i<2) {
+            if (i==0) {
+                wbDevice.addControl("Up", CWBControl::PushButton, false);
+                wbDevice.addControl("Down", CWBControl::PushButton, false);
+                wbDevice.addControl("Stop", CWBControl::PushButton, false);
+            }
+        } else {
+            string wbCtl = "K"+itoa(i+1);
+            wbDevice.addControl(wbCtl, CWBControl::Switch, false);
+            bool power = status11[tsmCtl]=="ON";
+            wbDevice.set(wbCtl, power?"1":"0");
+            log->Printf(4, "Add %s with %s", (deviceName+"/"+wbCtl).c_str(), power?"ON":"OFF");
+        }
+    }
+
+    ip = statusParts["StatusNET"]["IPAddress"].asString();
+    wbDevice.set("ip", ip);
+    statusParts.clear();
+    return true;
+}
+
+void TasmotaDevice::applyState(const Json::Value& obj, CLog* log)
+{
+    for(int i=0;i<6;i++) {
+        string controlName = string("K")+itoa(i+1);
+        string powerName = relayCount==1 ? "POWER" : string("POWER")+itoa(i+1);
+        string val = obj[powerName].asString();
+        if (wbDevice.controlExists(controlName) && val.length()) {
+            string value = val=="ON"?"1":"0";
+            wbDevice.set(controlName, value);
+            log->Printf(5, "%s->%s", controlName.c_str(), value.c_str());
+        }
+    }
+}
+
+void TasmotaDevice::applyResult(const Json::Value& obj, CLog* log)
+{
+    const string deviceName = wbDevice.getName();
+    for(int i=0;i<relayCount;i++) {
+        string wbCtl = "K"+itoa(i+1);
+        string tsmCtl = relayCount==1 ? "POWER" : "POWER"+itoa(i+1);
+        if (obj.isMember(tsmCtl) && wbDevice.controlExists(wbCtl)) {
+            bool power = obj[tsmCtl]=="ON";
+            log->Printf(4, "Copy %s.%s=%s to %s", deviceName.c_str(), tsmCtl.c_str(), power?"on":"off", wbCtl.c_str());
+            wbDevice.set(wbCtl, power?"1":"0");
+        }
+    }
+
+    for(int i=0;i<channelCount;i++) {
+        string wbCtl = "C"+itoa(i+1);
+        string tsmCtl = channelCount==1 ? "Channel" : "Channel"+itoa(i+1);
+        if (obj.isMember(tsmCtl) && wbDevice.controlExists(wbCtl)) {
+            int val = obj[tsmCtl].asInt();
+            log->Printf(4, "Copy %s.%s=%d to %s", deviceName.c_str(), tsmCtl.c_str(), val, wbCtl.c_str());
+            wbDevice.set(wbCtl, val);
+        } else break;
+    }
+}
+
+bool TasmotaDevice::applyOpenTherm(const Json::Value& obj)
+{
+    bool needCreate = false;
+    Json::Value obj_path;
+    if (getByPath(obj, "OPENTHERM", obj_path)) {
+        if (!isOpentherm) {
+            isOpentherm = true;
+            wbDevice.addControl("Central heating", CWBControl::Switch, false);
+            wbDevice.addControl("Hot water",       CWBControl::Switch, true);
+            wbDevice.addControl("Use diag",        CWBControl::Switch, true);
+            wbDevice.addControl("CH target",       CWBControl::Range,  false);
+            wbDevice.addControl("HW target",       CWBControl::Range,  false);
+            wbDevice.enrichControl("CH target", "min", "5");
+            wbDevice.enrichControl("HW target", "min", "5");
+            wbDevice.enrichControl("CH target", "max", "60");
+            wbDevice.enrichControl("HW target", "max", "60");
+            needCreate = true;
+        }
+
+        if (getByPath(obj, "OPENTHERM/SLAVE/CH", obj_path))
+            wbDevice.set("Central heating", bool(obj_path.asInt()));
+
+        if (getByPath(obj, "OPENTHERM/settings", obj_path))
+            wbDevice.set("Hot water", bool(obj_path.asInt()&2));
+
+        if (getByPath(obj, "OPENTHERM/settings", obj_path))
+            wbDevice.set("Use diag", bool(obj_path.asInt()&1));
+
+        if (getByPath(obj, "OPENTHERM/BTMP/REQ", obj_path))
+            wbDevice.set("CH target", obj_path.asInt());
+
+        if (getByPath(obj, "OPENTHERM/HWTMP/REQ", obj_path))
+            wbDevice.set("HW target", obj_path.asInt());
+    }
+    return needCreate;
+}
