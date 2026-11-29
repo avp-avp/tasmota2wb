@@ -51,7 +51,7 @@ Sensor entries in `general.sensors` support these optional fields:
 | --- | --- |
 | `units` | Measurement unit, such as `A`, `V` or `kWh`; supported for `value` and `range`. |
 | `order` | Display order. Array elements receive consecutive order values. |
-| `decimals` | Decimal places, from 0 to 15. Omit to keep legacy number formatting. |
+| `decimals` | Decimal places, from 0 to 15. Defaults to 1 for `temperature` and `rel_humidity`; other types keep legacy number formatting. |
 
 ```json
 {"path":"Mirtek/Instant/Current","type":"value","name":"Current L","units":"A","order":100,"decimals":3}

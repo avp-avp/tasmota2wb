@@ -1,6 +1,7 @@
 tasmota2wb (0.1-4) unstable; urgency=medium
 
-  * Restore legacy number formatting for sensors without decimals.
+  * Default temperature and relative humidity to one decimal place.
+  * Restore legacy number formatting for other sensors without decimals.
   * Keep explicit decimal precision and Mirtek metadata unchanged.
 
  -- Alexey Pavlov <alexey@avp.name>  Sun, 29 Nov 2026 11:53:23 +0300
