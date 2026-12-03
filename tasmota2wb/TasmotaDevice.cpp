@@ -81,6 +81,7 @@ bool TasmotaDevice::collectStatus(const Json::Value& obj, CLog* log)
         }
     }
 
+    updateLightControls(status11, true);
     ip = statusParts["StatusNET"]["IPAddress"].asString();
     wbDevice.set("ip", ip);
     statusParts.clear();
@@ -100,6 +101,7 @@ void TasmotaDevice::applyState(const Json::Value& obj, CLog* log)
             log->Printf(5, "Update %s", controlName.c_str());
         }
     }
+    updateLightControls(obj);
 }
 
 void TasmotaDevice::applyResult(const Json::Value& obj, CLog* log)
@@ -125,6 +127,28 @@ void TasmotaDevice::applyResult(const Json::Value& obj, CLog* log)
             log->Printf(4, "Copy %s.%s to %s", deviceName.c_str(), tsmCtl.c_str(), wbCtl.c_str());
             wbDevice.set(wbCtl, val);
         }
+    }
+    updateLightControls(obj);
+}
+
+void TasmotaDevice::updateLightControls(const Json::Value& obj, bool discover)
+{
+    if (!obj.isObject()) return;
+
+    const struct { const char* name; const char* min; const char* max; } controls[] = {
+        {"Dimmer", "0", "100"},
+        {"CT", "153", "500"},
+    };
+    for (const auto& control : controls) {
+        const auto& value = obj[control.name];
+        if (!value.isInt()) continue;
+        if (!wbDevice.controlExists(control.name)) {
+            if (!discover) continue;
+            wbDevice.addControl(control.name, CWBControl::Range, false, control.name);
+            wbDevice.enrichControl(control.name, "min", control.min);
+            wbDevice.enrichControl(control.name, "max", control.max);
+        }
+        wbDevice.set(control.name, value.asInt());
     }
 }
 

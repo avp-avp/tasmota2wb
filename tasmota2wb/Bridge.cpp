@@ -112,7 +112,13 @@ void Bridge::dispatch(const string& topic, const string& payload)
         if (kind == "RESULT" || kind == "STATE") {
             dev.applyResult(obj, m_Log);
             sendUpdate();
+        } else if (kind == "STATUS11" && obj.isObject()) {
+            dev.updateLightControls(obj["StatusSTS"]);
+            sendUpdate();
         }
+    } else if (kind == "DIMMER" || kind == "CT") {
+        dev.updateLightControls(parseJson(payload));
+        sendUpdate();
     }
 }
 

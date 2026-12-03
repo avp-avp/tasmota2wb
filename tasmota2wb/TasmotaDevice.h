@@ -9,6 +9,7 @@ struct TasmotaDevice {
     bool collectStatus(const Json::Value& obj, CLog* log);
     bool applyOpenTherm(const Json::Value& obj);
     bool applySensors(const Json::Value& obj, const vector<CSensorType>& rules);
+    void updateLightControls(const Json::Value& obj, bool discover = false);
 
     CWBDevice wbDevice;
     int relayCount = -1, channelCount = -1;
