@@ -1,5 +1,13 @@
+#include <algorithm>
 #include "TasmotaDevice.h"
 #include "JsonUtils.h"
+
+namespace {
+const struct { const char* name; const char* min; const char* max; } lightControls[] = {
+    {"Dimmer", "0", "100"},
+    {"CT", "153", "500"},
+};
+}
 
 TasmotaDevice::TasmotaDevice(const string& name, time_t now)
     : wbDevice(name, name), lastMessage(now)
@@ -27,7 +35,7 @@ static int countEntity(const string& prefix, const Json::Value& values){
     return 0;
 }
 
-bool TasmotaDevice::collectStatus(const Json::Value& obj, CLog* log)
+bool TasmotaDevice::collectStatus(const Json::Value& obj, const vector<CSensorType>& sensors, CLog* log)
 {
     if (!pending) return false;
     const auto names = obj.getMemberNames();
@@ -81,7 +89,7 @@ bool TasmotaDevice::collectStatus(const Json::Value& obj, CLog* log)
         }
     }
 
-    updateLightControls(status11, true);
+    discoverLightControls(status11, sensors, log);
     ip = statusParts["StatusNET"]["IPAddress"].asString();
     wbDevice.set("ip", ip);
     statusParts.clear();
@@ -132,26 +140,71 @@ void TasmotaDevice::applyResult(const Json::Value& obj, CLog* log)
     updateLightControls(obj);
 }
 
-void TasmotaDevice::updateLightControls(const Json::Value& obj, bool discover)
+void TasmotaDevice::discoverLightControls(const Json::Value& obj, const vector<CSensorType>& sensors, CLog* log)
 {
     if (!obj.isObject()) return;
 
-    const struct { const char* name; const char* min; const char* max; } controls[] = {
-        {"Dimmer", "0", "100"},
-        {"CT", "153", "500"},
+    // Reserve explicitly configured sensor IDs even before the first SENSOR message.
+    const auto configuredSensor = [&sensors](const string& candidate) {
+        return std::any_of(sensors.begin(), sensors.end(), [&candidate](const CSensorType& sensor) {
+            return !sensor.dynamicName && sensor.name == candidate;
+        });
     };
-    for (const auto& control : controls) {
+    for (const auto& control : lightControls) {
         const auto& value = obj[control.name];
         if (!value.isInt()) continue;
-        if (!wbDevice.controlExists(control.name)) {
-            if (!discover) continue;
-            wbDevice.addControl(control.name, CWBControl::Range, false, control.name);
-            wbDevice.enrichControl(control.name, "min", control.min);
-            wbDevice.enrichControl(control.name, "max", control.max);
+        if (wbDevice.controlExists(control.name) || configuredSensor(control.name)) {
+            reportLightControlConflict(control.name, log);
+            continue;
         }
-        if (wbDevice.getControl(control.name)->Source != control.name) continue;
+        wbDevice.addControl(control.name, CWBControl::Range, false, control.name);
+        wbDevice.enrichControl(control.name, "min", control.min);
+        wbDevice.enrichControl(control.name, "max", control.max);
         wbDevice.set(control.name, value.asInt());
     }
+}
+
+void TasmotaDevice::updateLightControls(const Json::Value& obj)
+{
+    if (!obj.isObject()) return;
+    for (const auto& control : lightControls) {
+        const auto& value = obj[control.name];
+        if (value.isInt() && isLightControl(control.name))
+            wbDevice.set(control.name, value.asInt());
+    }
+}
+
+bool TasmotaDevice::applyLightReply(const Json::Value& obj, CLog* log)
+{
+    if (!obj.isObject()) return false;
+    for (const auto& control : lightControls) {
+        if (obj[control.name].isInt() && isLightControl(control.name)) {
+            applyState(obj, log);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TasmotaDevice::hasLightControls()
+{
+    for (const auto& control : lightControls) {
+        if (isLightControl(control.name)) return true;
+    }
+    return false;
+}
+
+bool TasmotaDevice::isLightControl(const string& name)
+{
+    return (name == "Dimmer" || name == "CT") &&
+        wbDevice.controlExists(name) && wbDevice.getControl(name)->Source == name;
+}
+
+void TasmotaDevice::reportLightControlConflict(const string& name, CLog* log)
+{
+    if (reportedLightConflicts.insert(name).second)
+        log->Printf(0, "Control name conflict on %s/%s: sensor and Tasmota light control share an ID",
+                    wbDevice.getName().c_str(), name.c_str());
 }
 
 bool TasmotaDevice::applyOpenTherm(const Json::Value& obj)

@@ -46,7 +46,7 @@ Json::Value CSensorType::metadata(int arrayIndex) const
     return meta;
 }
 
-bool TasmotaDevice::applySensors(const Json::Value& obj, const vector<CSensorType>& rules)
+bool TasmotaDevice::applySensors(const Json::Value& obj, const vector<CSensorType>& rules, CLog* log)
 {
     bool needCreate = false;
     for (const auto& sensor : rules) {
@@ -65,6 +65,11 @@ bool TasmotaDevice::applySensors(const Json::Value& obj, const vector<CSensorTyp
             // Only multi-element arrays have numbered channels in the legacy contract.
             if (size > 1) sensorName += itoa(i+1);
             const Json::Value& element = size > 1 ? matched[i] : matched;
+
+            if (isLightControl(sensorName)) {
+                reportLightControlConflict(sensorName, log);
+                continue;
+            }
 
             if(!wbDevice.controlExists(sensorName)) {
                 wbDevice.addControl(sensorName, sensor.type, true);

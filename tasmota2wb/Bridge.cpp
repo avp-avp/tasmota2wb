@@ -89,7 +89,7 @@ void Bridge::dispatch(const string& topic, const string& payload)
         } else if (kind == "SENSOR") {
             auto obj = parseJson(payload);
             bool added = dev.applyOpenTherm(obj);
-            added = dev.applySensors(obj, sensors) || added;
+            added = dev.applySensors(obj, sensors, m_Log) || added;
             if (!dev.pending) {
                 if (added) describe(dev);
                 sendUpdate();
@@ -103,7 +103,7 @@ void Bridge::dispatch(const string& topic, const string& payload)
         }
     } else if (kind.find("STATUS") == 0 || kind == "RESULT" || kind == "STATE" || kind == "SETOPTION") {
         auto obj = parseJson(payload);
-        if (kind != "STATE" && dev.collectStatus(obj, m_Log)) {
+        if (kind != "STATE" && dev.collectStatus(obj, sensors, m_Log)) {
             describe(dev);
             dev.pending = false;
             sendUpdate();
@@ -119,6 +119,12 @@ void Bridge::dispatch(const string& topic, const string& payload)
     } else if (kind == "DIMMER" || kind == "CT") {
         dev.applyState(parseJson(payload), m_Log);
         sendUpdate();
+    } else if (dev.hasLightControls()) {
+        const auto first = payload.find_first_not_of(" \t\r\n");
+        if (first != string::npos && payload[first] == '{' &&
+            dev.applyLightReply(parseJson(payload), m_Log)) {
+            sendUpdate();
+        }
     }
 }
 
