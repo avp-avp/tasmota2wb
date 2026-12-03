@@ -302,10 +302,113 @@ static void mirtek()
     CHECK(f.mqtt.retainedValues == beforeReconnect);
 }
 
+static void configuredLightControlCollision(bool sensorFirst)
+{
+    Fixture f(settings(R"({"general":{"sensors":[
+        {"path":"Probe/Temperature","name":"CT","type":"temperature"},
+        {"path":"Probe/Other","name":"Dimmer","type":"value"}
+    ]}})"));
+    f.tele("LWT", "Online");
+    if (sensorFirst) f.tele("SENSOR", R"({"Probe":{"Temperature":23,"Other":42}})");
+    f.stat("STATUS", R"({"Status":{"FriendlyName":["Fixture"]}})");
+    f.stat("STATUS11", R"({"StatusSTS":{"POWER":"ON","Dimmer":60,"CT":300,"Channel":[80,10]}})");
+    f.stat("STATUS5", R"({"StatusNET":{"IPAddress":"192.0.2.10"}})");
+    f.stat("SETOPTION", R"({"SetOption80":"OFF"})");
+    CHECK(f.mqtt.subscriptions.back() == controls+"+/on");
+    if (!sensorFirst) {
+        CHECK(f.mqtt.retainedValues.count(controls+"CT") == 0);
+        CHECK(f.mqtt.retainedValues.count(controls+"Dimmer") == 0);
+        f.tele("SENSOR", R"({"Probe":{"Temperature":23,"Other":42}})");
+    }
+    f.stat("WHITE", R"({"Dimmer":30,"CT":310})");
+    f.stat("DIMMER", R"({"Dimmer":31,"CT":311})");
+    f.stat("CT", R"({"CT":312})");
+    f.stat("RESULT", R"({"Dimmer":32,"CT":313})");
+    f.tele("STATE", R"({"Dimmer":33,"CT":314})");
+    CHECK(f.value("CT") == "23.0");
+    CHECK(f.value("CT/meta/type") == "temperature");
+    CHECK(f.value("CT/meta/readonly") == "1");
+    CHECK(f.value("Dimmer") == "42");
+    CHECK(f.value("Dimmer/meta/readonly") == "1");
+    CHECK(f.mqtt.retainedValues.count(controls+"LightCT") == 0);
+    CHECK(f.mqtt.retainedValues.count(controls+"LightDimmer") == 0);
+    f.command("CT", "310", {});
+    f.command("Dimmer", "30", {});
+}
+
+static void dynamicLightControlCollision(bool sensorFirst)
+{
+    Fixture f(settings(R"({"general":{"sensors":[
+        {"path":"Probe/Temperature","dynamic_name":"Probe/Id","type":"temperature"}
+    ]}})"));
+    if (sensorFirst) {
+        f.tele("LWT", "Online");
+        f.tele("SENSOR", R"({"Probe":{"Temperature":23,"Id":"CT"}})");
+    }
+    f.discover(false, R"({"StatusSTS":{"POWER":"ON","Dimmer":60,"CT":300}})");
+    f.tele("SENSOR", R"({"Probe":{"Temperature":24,"Id":"CT"}})");
+    f.stat("WHITE", R"({"CT":310,"Dimmer":30})");
+    CHECK(f.value("Dimmer") == "30");
+    CHECK(f.mqtt.retainedValues.count(controls+"CT (sensor)") == 0);
+    CHECK(f.mqtt.retainedValues.count(controls+"LightCT") == 0);
+    if (sensorFirst) {
+        CHECK(f.value("CT") == "24.0");
+        CHECK(f.value("CT/meta/type") == "temperature");
+        f.command("CT", "320", {});
+    } else {
+        CHECK(f.value("CT") == "310");
+        CHECK(f.value("CT/meta/type") == "range");
+        f.tele("SENSOR", R"({"Probe":{"Temperature":25,"Id":"CT"}})");
+        CHECK(f.value("CT") == "310");
+        f.command("CT", "320", {{"CT","320"}});
+    }
+}
+
+static void commandSpecificFeedback()
+{
+    Fixture f(settings());
+    f.tele("LWT", "Online");
+    f.stat("STATUS", R"({"Status":{"FriendlyName":["Fixture"]}})");
+    f.stat("STATUS11", R"({"StatusSTS":{"POWER":"ON","Dimmer":60,"CT":300,"Channel":[80,10]}})");
+    f.stat("STATUS5", R"({"StatusNET":{"IPAddress":"192.0.2.10"}})");
+    f.stat("SETOPTION", R"({"SetOption80":"OFF"})");
+    CHECK(f.mqtt.subscriptions.back() == controls+"+/on");
+    CHECK(f.value("Dimmer") == "60");
+    CHECK(f.value("CT") == "300");
+    CHECK(f.value("Dimmer/meta/max") == "100");
+    CHECK(f.value("CT/meta/min") == "153");
+    CHECK(f.value("CT/meta/max") == "500");
+    CHECK(f.mqtt.retainedValues.count(controls+"C1") == 0);
+    f.command("Dimmer", "30", {{"Dimmer","30"}});
+    f.command("CT", "310", {{"CT","310"}});
+    f.stat("WHITE", R"(  {"POWER":"OFF","Dimmer":30,"CT":310,"White":30})");
+    CHECK(f.value("K1") == "0");
+    CHECK(f.value("CT") == "310");
+    CHECK(f.value("Dimmer") == "30");
+    f.stat("DIMMER", R"({"POWER":"ON","Dimmer":35})");
+    CHECK(f.value("K1") == "1");
+    f.stat("CT", R"({"POWER":"OFF","CT":320})");
+    CHECK(f.value("K1") == "0");
+    f.stat("STATUS11", R"({"StatusSTS":{"POWER":"ON","Dimmer":40}})");
+    CHECK(f.value("K1") == "1");
+    f.stat("COLOR", R"({"Dimmer":25,"CT":330})");
+    CHECK(f.value("Dimmer") == "25");
+    CHECK(f.value("CT") == "330");
+    f.stat("POWER", "OFF");
+    f.stat("UNRELATED", R"({"POWER":"OFF","Dimmer":"not a number"})");
+    CHECK(f.value("K1") == "1");
+    CHECK(f.value("Dimmer") == "25");
+}
+
 int main()
 {
     try {
         discoveryAndCommands();
+        commandSpecificFeedback();
+        configuredLightControlCollision(true);
+        configuredLightControlCollision(false);
+        dynamicLightControlCollision(true);
+        dynamicLightControlCollision(false);
         startupStatusBurst();
         availability();
         settingsAndSensors();
