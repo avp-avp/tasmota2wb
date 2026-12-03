@@ -101,7 +101,7 @@ void Bridge::dispatch(const string& topic, const string& payload)
                 sendUpdate();
             }
         }
-    } else if (kind.find("STATUS") == 0 || kind == "RESULT" || kind == "STATE") {
+    } else if (kind.find("STATUS") == 0 || kind == "RESULT" || kind == "STATE" || kind == "SETOPTION") {
         auto obj = parseJson(payload);
         if (kind != "STATE" && dev.collectStatus(obj, m_Log)) {
             describe(dev);
@@ -113,11 +113,11 @@ void Bridge::dispatch(const string& topic, const string& payload)
             dev.applyResult(obj, m_Log);
             sendUpdate();
         } else if (kind == "STATUS11" && obj.isObject()) {
-            dev.updateLightControls(obj["StatusSTS"]);
+            dev.applyState(obj["StatusSTS"], m_Log);
             sendUpdate();
         }
     } else if (kind == "DIMMER" || kind == "CT") {
-        dev.updateLightControls(parseJson(payload));
+        dev.applyState(parseJson(payload), m_Log);
         sendUpdate();
     }
 }

@@ -90,6 +90,7 @@ bool TasmotaDevice::collectStatus(const Json::Value& obj, CLog* log)
 
 void TasmotaDevice::applyState(const Json::Value& obj, CLog* log)
 {
+    if (!obj.isObject()) return;
     for(int i=0;i<relayCount;i++) {
         string controlName = string("K")+itoa(i+1);
         if (!wbDevice.controlExists(controlName)) continue;
@@ -148,6 +149,7 @@ void TasmotaDevice::updateLightControls(const Json::Value& obj, bool discover)
             wbDevice.enrichControl(control.name, "min", control.min);
             wbDevice.enrichControl(control.name, "max", control.max);
         }
+        if (wbDevice.getControl(control.name)->Source != control.name) continue;
         wbDevice.set(control.name, value.asInt());
     }
 }
